@@ -1,0 +1,518 @@
+
+Sarah's subcontractor portal
+Inbox
+
+Michael Mccully <lowey83.mm@googlemail.com>
+Fri 12 Sept, 20:43
+to me
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subcontractor Data Portal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <!-- Loading state overlay -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 transition-opacity duration-300 opacity-0 pointer-events-none">
+        <div class="flex flex-col items-center">
+            <svg class="animate-spin -ml-1 mr-3 h-10 w-10 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-4 text-white text-lg font-semibold">Loading...</p>
+        </div>
+    </div>
+
+    <!-- Main Content Container -->
+    <div class="max-w-7xl mx-auto bg-white shadow-xl rounded-2xl p-6 sm:p-10">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-800">Subcontractor Data Portal</h1>
+            <p class="mt-2 text-lg text-gray-600">Securely submit and manage your monthly compliance data.</p>
+        </header>
+
+        <!-- Dynamic Content Area -->
+        <div id="content">
+            <!-- Content will be injected here by JavaScript -->
+        </div>
+
+        <!-- Submission Success Modal -->
+        <div id="successModal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 hidden">
+            <div class="bg-white p-6 sm:p-8 rounded-xl shadow-2xl max-w-sm text-center transform transition-all duration-300 scale-95">
+                <div class="text-green-500 mb-4">
+                    <svg class="mx-auto w-12 h-12" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
+                    </svg>
+                </div>
+                <h3 class="text-xl font-semibold text-gray-900">Submission Successful!</h3>
+                <p class="mt-2 text-gray-600">Thank you for submitting your data. You can now close this window.</p>
+                <button onclick="closeModal()" class="mt-6 px-6 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, where, orderBy, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Firestore and Auth instances
+        let db, auth;
+        let userId;
+
+        // UI elements
+        const contentDiv = document.getElementById('content');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const successModal = document.getElementById('successModal');
+
+        // Show/hide loading overlay
+        function showLoading() {
+            loadingOverlay.classList.remove('opacity-0', 'pointer-events-none');
+            loadingOverlay.classList.add('opacity-100');
+        }
+
+        function hideLoading() {
+            loadingOverlay.classList.remove('opacity-100');
+            loadingOverlay.classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        // Close the success modal
+        window.closeModal = () => {
+            successModal.classList.add('hidden');
+        };
+
+        async function initializeFirebase() {
+            try {
+                showLoading();
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+               
+                // Sign in with the provided token or anonymously
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                userId = auth.currentUser.uid;
+               
+                // Determine which view to show
+                const urlParams = new URLSearchParams(window.location.search);
+                const subcontractorName = urlParams.get('subcontractor');
+                if (subcontractorName) {
+                    renderForm(subcontractorName);
+                } else {
+                    renderDashboard();
+                }
+
+            } catch (error) {
+                console.error("Firebase initialization failed:", error);
+                contentDiv.innerHTML = `<div class="text-center p-8 bg-red-100 rounded-lg text-red-700">
+                    <p class="font-bold text-xl mb-2">Error connecting to the database.</p>
+                    <p>Please check your configuration or try again later.</p>
+                </div>`;
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // --- Dashboard View (for the main user) ---
+        function renderDashboard() {
+            contentDiv.innerHTML = `
+                <div class="grid md:grid-cols-2 gap-8">
+                    <!-- Subcontractor Management Section -->
+                    <div class="bg-gray-50 rounded-lg p-6 shadow-inner">
+                        <h2 class="text-xl font-bold text-gray-800 mb-4">Manage Subcontractors</h2>
+                        <form id="addSubcontractorForm" class="space-y-4 mb-6">
+                            <input type="text" id="subName" placeholder="Subcontractor Name" required class="w-full px-3 py-2 border rounded-md">
+                            <input type="email" id="subEmail" placeholder="Email Address" required class="w-full px-3 py-2 border rounded-md">
+                            <input type="text" id="subContract" placeholder="Contract ID" class="w-full px-3 py-2 border rounded-md">
+                            <button type="submit" class="w-full bg-blue-600 text-white font-semibold py-2 rounded-lg hover:bg-blue-700 transition-colors">Add Subcontractor</button>
+                        </form>
+                        <ul id="subcontractorList" class="space-y-4">
+                            <!-- Subcontractors will be listed here -->
+                        </ul>
+                    </div>
+
+                    <!-- Monthly Submissions Section -->
+                    <div>
+                        <h2 class="text-xl font-bold text-gray-800 mb-4">Monthly Submissions</h2>
+                        <div id="submissionsTableContainer" class="overflow-x-auto bg-gray-50 rounded-lg shadow-inner">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-100">
+                                    <tr>
+                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Subcontractor</th>
+                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="submissionsTableBody" class="bg-white divide-y divide-gray-200">
+                                    <!-- Data will be loaded here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            `;
+           
+            // Event listener for adding new subcontractors
+            document.getElementById('addSubcontractorForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const name = document.getElementById('subName').value;
+                const email = document.getElementById('subEmail').value;
+                const contract = document.getElementById('subContract').value;
+               
+                showLoading();
+                try {
+                    const subCollection = collection(db, `/artifacts/${appId}/public/data/subcontractors`);
+                    await addDoc(subCollection, { name, email, contract, createdAt: new Date().toISOString() });
+                    document.getElementById('addSubcontractorForm').reset();
+                    console.log("Subcontractor added successfully.");
+                } catch (error) {
+                    console.error("Error adding subcontractor:", error);
+                } finally {
+                    hideLoading();
+                }
+            });
+
+            // Fetch and display subcontractors
+            fetchSubcontractors();
+        }
+
+        function getMonthName(date) {
+            const options = { year: 'numeric', month: 'long' };
+            return new Date(date).toLocaleDateString(undefined, options);
+        }
+
+        // Fetches and displays subcontractors and their submission status
+        function fetchSubcontractors() {
+            if (!db) return;
+            const subsCollection = collection(db, `/artifacts/${appId}/public/data/subcontractors`);
+            const submissionsCollection = collection(db, `/artifacts/${appId}/public/data/submissions`);
+
+            onSnapshot(submissionsCollection, (submitsSnapshot) => {
+                const submissions = {};
+                submitsSnapshot.forEach((doc) => {
+                    const data = doc.data();
+                    const monthKey = data.submissionMonth;
+                    const subName = data.subcontractorName;
+                    if (!submissions[subName]) {
+                        submissions[subName] = {};
+                    }
+                    if (!submissions[subName][monthKey]) {
+                        submissions[subName][monthKey] = [];
+                    }
+                    submissions[subName][monthKey].push(data);
+                });
+
+                // Now listen to subcontractors collection
+                onSnapshot(subsCollection, (subsSnapshot) => {
+                    const subcontractors = [];
+                    subsSnapshot.forEach(doc => subcontractors.push({ id: doc.id, ...doc.data() }));
+                   
+                    updateSubcontractorList(subcontractors);
+                    updateDashboardTable(subcontractors, submissions);
+                }, (error) => {
+                    console.error("Error fetching subcontractors:", error);
+                });
+            }, (error) => {
+                console.error("Error fetching submissions:", error);
+            });
+        }
+
+        function updateSubcontractorList(subcontractors) {
+            const listElement = document.getElementById('subcontractorList');
+            if (!listElement) return;
+            listElement.innerHTML = ''; // Clear the list
+
+            subcontractors.forEach(sub => {
+                const listItem = document.createElement('li');
+                listItem.className = 'bg-white p-4 rounded-lg shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center';
+                listItem.innerHTML = `
+                    <div>
+                        <div class="font-bold text-gray-900 text-base">${sub.name}</div>
+                        <div class="text-sm text-gray-500">${sub.email}</div>
+                        <div class="text-xs text-gray-400">Contract: ${sub.contract || 'N/A'}</div>
+                    </div>
+                    <button onclick="copyLink('${sub.name}')" class="mt-2 sm:mt-0 px-4 py-2 text-sm bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors self-end sm:self-center">Copy Link</button>
+                `;
+                listElement.appendChild(listItem);
+            });
+        }
+
+        function updateDashboardTable(subcontractors, submissionsData) {
+            const tableBody = document.getElementById('submissionsTableBody');
+            if (!tableBody) return;
+            tableBody.innerHTML = ''; // Clear existing data
+
+            const currentMonthKey = getMonthName(new Date());
+
+            subcontractors.forEach(subcontractor => {
+                const hasSubmittedThisMonth = submissionsData[subcontractor.name] && submissionsData[subcontractor.name][currentMonthKey];
+                const status = hasSubmittedThisMonth ? 'Submitted' : 'Overdue';
+                const statusColor = hasSubmittedThisMonth ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800';
+
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50 transition-colors';
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${subcontractor.name}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${statusColor}">${status}</span>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                        <button onclick="sendReminder('${subcontractor.name}', '${subcontractor.email}')" class="text-blue-600 hover:text-blue-900 transition-colors">Send Reminder</button>
+                    </td>
+                `;
+                tableBody.appendChild(row);
+
+                // Add details for each submission if they exist
+                if (hasSubmittedThisMonth) {
+                    submissionsData[subcontractor.name][currentMonthKey].forEach(submission => {
+                        const detailRow = document.createElement('tr');
+                        detailRow.className = 'bg-gray-50';
+                        detailRow.innerHTML = `
+                            <td colspan="4" class="px-6 py-2 text-xs text-gray-500">
+                                <span class="font-bold">Form:</span> ${submission.formType} &bull;
+                                <span class="font-bold">Submitted:</span> ${new Date(submission.submissionDate).toLocaleDateString()}
+                            </td>
+                        `;
+                        tableBody.appendChild(detailRow);
+                    });
+                }
+            });
+        }
+
+        window.copyLink = (subcontractorName) => {
+            const link = `${window.location.origin}${window.location.pathname}?subcontractor=${encodeURIComponent(subcontractorName)}`;
+            // Use a temporary input element to copy the link
+            const tempInput = document.createElement('input');
+            tempInput.value = link;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            // Provide feedback to the user
+            alert(`Link copied to clipboard for ${subcontractorName}!`);
+        };
+
+        window.sendReminder = (subcontractorName, subcontractorEmail) => {
+            const emailSubject = `Overdue Data Submission for ${getMonthName(new Date())}`;
+            const emailBody = `Dear ${subcontractorName},\n\nThis is a friendly reminder that your monthly data submission is overdue for the month of ${getMonthName(new Date())}. Please submit your information as soon as possible.\n\nThank you,\n[Your Name]`;
+            window.location.href = `mailto:${encodeURIComponent(subcontractorEmail)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+        };
+
+        // --- Form Submission View (for subcontractors) ---
+        function renderForm(subcontractorName) {
+            contentDiv.innerHTML = `
+                <div class="text-center mb-6">
+                    <h2 class="text-2xl font-bold text-gray-800">Submission Form</h2>
+                    <p class="mt-2 text-gray-600">Please select a form below and fill in your details for the current month.</p>
+                </div>
+               
+                <form id="submissionForm" class="space-y-6">
+                    <input type="hidden" id="subcontractorName" value="${subcontractorName}">
+
+                    <div class="bg-gray-50 p-6 rounded-lg shadow-inner">
+                        <div class="mb-4">
+                            <label for="formType" class="block text-lg font-medium text-gray-700 mb-2">Select a Form to Submit</label>
+                            <select id="formType" name="formType" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md shadow-sm">
+                                <option value="" disabled selected>-- Select a form --</option>
+                                <option value="Training">Subcontractor Training Information</option>
+                                <option value="Consent">Education and Training Consent</option>
+                                <option value="Spend">Local Spend</option>
+                                <option value="Environmental">Environmental Initiatives</option>
+                            </select>
+                        </div>
+                    </div>
+                   
+                    <div id="formFields" class="p-6 bg-white rounded-lg shadow-md hidden space-y-4">
+                        <!-- Form fields will be dynamically added here -->
+                    </div>
+
+                    <div class="mt-8 text-center">
+                        <button type="submit" id="submitButton" class="w-full sm:w-auto px-8 py-3 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 opacity-50 cursor-not-allowed" disabled>
+                            Submit Data
+                        </button>
+                    </div>
+                </form>
+            `;
+           
+            const formTypeSelect = document.getElementById('formType');
+            const formFieldsDiv = document.getElementById('formFields');
+            const submitButton = document.getElementById('submitButton');
+           
+            formTypeSelect.addEventListener('change', (e) => {
+                const formType = e.target.value;
+                formFieldsDiv.innerHTML = ''; // Clear fields
+                formFieldsDiv.classList.remove('hidden');
+                submitButton.disabled = false;
+                submitButton.classList.remove('opacity-50', 'cursor-not-allowed');
+
+                switch (formType) {
+                    case 'Training':
+                        addTrainingFields(formFieldsDiv);
+                        break;
+                    case 'Consent':
+                        addConsentFields(formFieldsDiv);
+                        break;
+                    case 'Spend':
+                        addSpendFields(formFieldsDiv);
+                        break;
+                    case 'Environmental':
+                        addEnvironmentalFields(formFieldsDiv);
+                        break;
+                }
+            });
+
+            document.getElementById('submissionForm').addEventListener('submit', handleFormSubmit);
+        }
+
+        // Field generation functions
+        function addInputField(parent, name, label, type = 'text', required = true) {
+            const container = document.createElement('div');
+            container.className = 'form-field';
+            container.innerHTML = `
+                <label for="${name}" class="block text-sm font-medium text-gray-700">${label}</label>
+                <input type="${type}" id="${name}" name="${name}" ${required ? 'required' : ''} class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+            `;
+            parent.appendChild(container);
+        }
+       
+        function addTextAreaField(parent, name, label) {
+            const container = document.createElement('div');
+            container.className = 'form-field';
+            container.innerHTML = `
+                <label for="${name}" class="block text-sm font-medium text-gray-700">${label}</label>
+                <textarea id="${name}" name="${name}" rows="4" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"></textarea>
+            `;
+            parent.appendChild(container);
+        }
+
+        function addTrainingFields(parent) {
+            addInputField(parent, 'subcontractorPOC', 'Subcontractor POC Name');
+            addInputField(parent, 'poNumber', 'PO Number');
+            addInputField(parent, 'courseType', 'Course Type');
+            addInputField(parent, 'courseName', 'Course Name');
+            addInputField(parent, 'attendees', 'Attendee(s) Name(s)');
+            addInputField(parent, 'startDate', 'Training Start Date', 'date');
+            addInputField(parent, 'endDate', 'Training End Date', 'date');
+        }
+
+        function addConsentFields(parent) {
+            addInputField(parent, 'employeeName', 'Employee Name');
+            addInputField(parent, 'dateOfBirth', 'Date of Birth', 'date');
+            addInputField(parent, 'consentDate', 'Consent Date', 'date');
+           
+            const consentContainer = document.createElement('div');
+            consentContainer.innerHTML = `
+                <label class="inline-flex items-center">
+                    <input type="checkbox" id="consent" name="consent" required class="form-checkbox h-5 w-5 text-blue-600 rounded-md">
+                    <span class="ml-2 text-sm text-gray-700">I consent to the use and storage of this data.</span>
+                </label>
+            `;
+            parent.appendChild(consentContainer);
+        }
+
+        function addSpendFields(parent) {
+            addInputField(parent, 'subcontractorName', 'Subcontractor Name');
+            addInputField(parent, 'totalSpend', 'Total Local Spend (£)', 'number');
+            addInputField(parent, 'totalSpendThisMonth', 'Total Local Spend this Month (£)', 'number');
+            addInputField(parent, 'totalSpendLastMonth', 'Total Local Spend last Month (£)', 'number');
+           
+            const statementContainer = document.createElement('div');
+            statementContainer.innerHTML = `
+                <label class="inline-flex items-center">
+                    <input type="checkbox" id="spendStatement" name="spendStatement" required class="form-checkbox h-5 w-5 text-blue-600 rounded-md">
+                    <span class="ml-2 text-sm text-gray-700">I confirm this spend is correct and true.</span>
+                </label>
+            `;
+            parent.appendChild(statementContainer);
+        }
+
+        function addEnvironmentalFields(parent) {
+            const description = document.createElement('p');
+            description.className = 'text-gray-600 mb-4';
+            description.textContent = 'Please provide detailed explanations for your company\'s environmental initiatives for each of the following points.';
+            parent.appendChild(description);
+
+            addTextAreaField(parent, 'energyConservation', 'Energy conservation, carbon reduction and renewable energy use');
+            addTextAreaField(parent, 'waterConservation', 'Water conservation');
+            addTextAreaField(parent, 'sustainableMaterials', 'Sustainable materials');
+            addTextAreaField(parent, 'wasteReduction', 'Waste reduction');
+            addTextAreaField(parent, 'phasingOutSingleUse', 'Phasing out single-use resources');
+            addTextAreaField(parent, 'scarceMaterialReduction', 'Reducing scarce material use in the supply chain');
+            addTextAreaField(parent, 'harmfulEmissionsMinimization', 'Minimising harmful emissions');
+            addTextAreaField(parent, 'electricVehicleUse', 'Electric vehicle use');
+            addTextAreaField(parent, 'circularEconomy', 'Circular economy practices');
+            addTextAreaField(parent, 'environmentalTraining', 'Climate change or environmental training for staff');
+        }
+
+        async function handleFormSubmit(event) {
+            event.preventDefault();
+            showLoading();
+
+            const formType = document.getElementById('formType').value;
+            const subcontractorName = document.getElementById('subcontractorName').value;
+            const formData = new FormData(event.target);
+            const data = Object.fromEntries(formData.entries());
+           
+            // Convert numbers and booleans
+            if (data.totalSpend) data.totalSpend = parseFloat(data.totalSpend);
+            if (data.totalSpendThisMonth) data.totalSpendThisMonth = parseFloat(data.totalSpendThisMonth);
+            if (data.totalSpendLastMonth) data.totalSpendLastMonth = parseFloat(data.totalSpendLastMonth);
+            data.consent = !!data.consent;
+            data.spendStatement = !!data.spendStatement;
+
+            const submission = {
+                subcontractorName: subcontractorName,
+                submissionDate: new Date().toISOString(),
+                submissionMonth: getMonthName(new Date()),
+                formType: formType,
+                data: data
+            };
+
+            try {
+                const collectionPath = `/artifacts/${appId}/public/data/submissions`;
+                await addDoc(collection(db, collectionPath), submission);
+                hideLoading();
+                successModal.classList.remove('hidden');
+                console.log("Document successfully written!");
+
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                alert("An error occurred during submission. Please try again.");
+                hideLoading();
+            }
+        }
+       
+        // Initialize the app on page load
+        initializeFirebase();
+
+    </script>
+</body>
+</html>
+
+
+
+
+
+
+
